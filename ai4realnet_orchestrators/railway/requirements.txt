@@ -3,7 +3,7 @@
 pandas<3
 # TODO use versioned dependency instead of branch
 #git+https://github.com/flatland-association/flatland-rl.git@main
-flatland-rl==4.2.6
+flatland-rl==4.3.0
 
 # additional requirements for the robustness/resilience KPIs (069-077)
 # see README_robustness_resilience_kpi_069_077.md
