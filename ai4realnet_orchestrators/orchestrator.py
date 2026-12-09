@@ -27,6 +27,7 @@ class Orchestrator:
 
     def run(
             self, submission_id: str, submission_data_url: str, tests: List[str] = None, fab: DefaultApi = None,
+            scenario_ids: Dict[str, List[str]] = None,
     ):
         """
         In general, no need to override.
@@ -41,6 +42,8 @@ class Orchestrator:
           singleton list containing test_id
         fab : DefaultApi
           re-use FAB API client. Used in testing.
+        scenario_ids : Dict[str, List[str]]
+          optional map from test_id to the scenario IDs to run; a test without a key runs all its scenarios.
         """
         try:
             for test_id in tests:
@@ -50,8 +53,16 @@ class Orchestrator:
                         status={"orchestrator": "FAILED"},
                         message=f"Test {test_id} not implemented in {self}",
                     )
+                requested = (scenario_ids or {}).get(test_id)
+                if requested:
+                    unknown = [scenario_id for scenario_id in requested if scenario_id not in test_runner.scenario_ids]
+                    if unknown:
+                        raise TaskExecutionError(
+                            status={"orchestrator": "FAILED"},
+                            message=f"Scenarios {unknown} not defined for test {test_id} in {self}",
+                        )
                 test_runner.init(submission_data_url=submission_data_url, submission_id=submission_id)
-                results = test_runner.run()
+                results = test_runner.run(scenario_ids=requested) if requested else test_runner.run()
                 print(results)
 
                 if fab is None:
