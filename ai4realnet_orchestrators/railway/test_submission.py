@@ -41,7 +41,7 @@ def test_submit(
       benchmark_id=benchmark_id,
       name=submission_name,
       # TODO use released version
-      submission_data_url="ghcr.io/flatland-association/flatland-baselines-deadlock-avoidance-heuristic:v4.2.6",
+      submission_data_url="ghcr.io/flatland-association/flatland-baselines-deadlock-avoidance-heuristic:v4.3.0-py3.12",
       test_ids=[test_id])
   )
 
