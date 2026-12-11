@@ -1,3 +1,5 @@
+from typing import Optional
+
 from oauthlib.oauth2 import BackendApplicationClient
 from requests_oauthlib import OAuth2Session
 
@@ -6,7 +8,7 @@ def backend_application_flow(
         client_id='fab',
         client_secret='top-secret',
         token_url='http://localhost:8081/realms/flatland/protocol/openid-connect/token',
-        timeout: float = None,
+        timeout: Optional[float] = None,
 ):
     """
     Resource Owner Client Credentials Grant Type (grant_type=client_credentials) flow aka. Backend Application Flow.

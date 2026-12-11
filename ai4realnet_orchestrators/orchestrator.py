@@ -135,7 +135,7 @@ class Orchestrator:
         token = backend_application_flow(CLIENT_ID, CLIENT_SECRET, TOKEN_URL, timeout=timeout)
         return DefaultApi(ApiClient(configuration=Configuration(host=FAB_API_URL, access_token=token["access_token"])))
 
-    def _post_status(self, fab: Optional[DefaultApi], submission_id: str, status: Status, message: str = None) -> bool:
+    def _post_status(self, fab: Optional[DefaultApi], submission_id: str, status: Status, message: Optional[str] = None) -> bool:
         """
         Posts a submission status to FAB. Never raises: a failure (token, network, FAB answering 4xx/5xx, a
         fab-clientlib without the statuses API) is logged as a warning. The token fetch and the post are each bounded
