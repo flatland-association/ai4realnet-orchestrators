@@ -226,6 +226,11 @@ def _generic_run(benchmark_id, submission_data_url, task_queue_name, test_id, ve
     logger.info("results downloaed")
     _pretty_print(test_results)
     verify(test_results)
+
+    # newest first
+    statuses = fab.submissions_submission_ids_statuses_get(submission_ids=[submission_id])
+    logger.info(f"statuses {statuses}")
+    assert [s.status for s in reversed(statuses.body)] == ["SUBMITTED", "STARTED", "SUCCESS"]
     return submission_id
 
   except BaseException as e:

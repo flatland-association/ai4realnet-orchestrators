@@ -64,7 +64,12 @@ def test_submit(
   print("scored")
   print(test_scoring)
 
-  patched = fab.submissions_submission_ids_patch(submission_ids=[submission_id])
+  # needs fab-clientlib >= 0.19.2 (tried with 0.21.0); imported here, so collecting this module keeps working with 0.13.1
+  from fab_clientlib import SubmissionsSubmissionIdsPatchRequest
+  patched = fab.submissions_submission_ids_patch(
+    submission_ids=[submission_id],
+    submissions_submission_ids_patch_request=SubmissionsSubmissionIdsPatchRequest(published=True),
+  )
   _pretty_print(patched)
 
 
