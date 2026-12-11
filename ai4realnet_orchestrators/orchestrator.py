@@ -64,6 +64,11 @@ class Orchestrator:
         - Interactive-loop tests get `SUCCESS` when the orchestrator's part is done, although a human still completes
           them.
         - With fab-clientlib older than 0.18.4 (e.g. 0.13.1) no status is posted (one warning per post).
+        - "General failure." follows any failed `FAILURE` post, not only one FAB rejects: also a timeout, a connection
+          error or 401/403. If FAB saved the first post but answered after `STATUS_POST_TIMEOUT`, it holds two
+          `FAILURE` rows; the submission page lists both, newest first, so "General failure." sits on top of the
+          real reason. With FAB unreachable, the fallback adds a second timeout before the task fails. Kept as in
+          the ecml2026 orchestrator.
 
         Parameters
         ----------
@@ -135,6 +140,12 @@ class Orchestrator:
         Posts a submission status to FAB. Never raises: a failure (token, network, FAB answering 4xx/5xx, a
         fab-clientlib without the statuses API) is logged as a warning. The token fetch and the post are each bounded
         by `STATUS_POST_TIMEOUT`, so a Keycloak or FAB that never answers can't hang the evaluation.
+
+        The timeout applies per attempt, not to the whole post: requests applies it to the connect and to each read
+        of the token fetch, and fab-clientlib keeps urllib3's default of 3 retries (`Configuration.retries` is None),
+        which retry connect errors also for a POST. A FAB that drops packets can thus cost about 4 x
+        `STATUS_POST_TIMEOUT` per post, and the failure path makes up to two posts. Accepted: the post still ends,
+        and retries help against short network glitches.
 
         Returns
         -------
