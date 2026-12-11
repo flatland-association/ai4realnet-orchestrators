@@ -121,7 +121,7 @@ class Orchestrator:
                 raise e
             raise TaskExecutionError(
                 status={"orchestrator": "FAILED"},
-                message=f"Run submission {submission_id} for test {tests} on submission data URL {submission_data_url} failed with {e}, {traceback.format_exc()}",
+                message=f"Run submission {submission_id} for test {tests} on submission data URL {submission_data_url} failed with {self._exception_text(e)}, {traceback.format_exc()}",
             )
 
     @staticmethod
@@ -170,8 +170,19 @@ class Orchestrator:
         Short failure message for FAB, without traceback (that stays in the task result and the logs), cut to FAB's
         column length.
         """
-        message = e.message if isinstance(e, TaskExecutionError) else f"{type(e).__name__}: {e}"
-        return message[:STATUS_MESSAGE_MAX_LENGTH]
+        message = e.message if isinstance(e, TaskExecutionError) else f"{type(e).__name__}: {Orchestrator._exception_text(e)}"
+        return str(message)[:STATUS_MESSAGE_MAX_LENGTH]
+
+    @staticmethod
+    def _exception_text(e: BaseException) -> str:
+        """
+        `str(e)`, or a placeholder if that raises (e.g. bad third-party exception args), so building a failure message
+        can never replace the evaluation's own error.
+        """
+        try:
+            return str(e)
+        except Exception:
+            return f"<{type(e).__name__}: str() failed>"
 
     def _check_tests(self, tests: List[str], scenario_ids: Optional[Dict[str, List[str]]]) -> None:
         """

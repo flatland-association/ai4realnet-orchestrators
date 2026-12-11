@@ -199,6 +199,26 @@ def test_orchestrator_failure_posts_failure():
     mockito.unstub()
 
 
+class UnprintableError(Exception):
+    def __str__(self):
+        raise ValueError("cannot print")
+
+
+@requires_statuses_api
+def test_orchestrator_failure_with_unprintable_exception():
+    """Building the failure message must not replace the evaluation's error (F-5)."""
+    fab: DefaultApi = mock()
+    orchestrator = Orchestrator(test_runners={"it": _failing_runner(UnprintableError())})
+
+    with pytest.raises(TaskExecutionError) as exc_info:
+        orchestrator.run("subi", "fancy", ["it"], fab=fab)
+
+    assert "<UnprintableError: str() failed>" in exc_info.value.message
+    verify(fab).submissions_submission_ids_statuses_post(
+        ["subi"], _status("FAILURE", "UnprintableError: <UnprintableError: str() failed>"), _request_timeout=STATUS_POST_TIMEOUT)
+    mockito.unstub()
+
+
 @requires_statuses_api
 def test_orchestrator_failure_message_is_cut_to_fab_column_length():
     fab: DefaultApi = mock()
