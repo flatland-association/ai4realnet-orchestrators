@@ -65,7 +65,7 @@ def test_orchestrator_undefined_test():
     with pytest.raises(TaskExecutionError) as exc_info:
         orchestrator.run("subi", "fancy", ["else"], fab=mock())
     assert exc_info.value.status == {"orchestrator": "FAILED"}
-    assert exc_info.value.message.startswith("Test else not implemented in <ai4realnet_orchestrators.orchestrator.Orchestrator")
+    assert exc_info.value.message == "Test else not implemented in Orchestrator"
 
 
 class RecordingTestRunner(TestRunner):

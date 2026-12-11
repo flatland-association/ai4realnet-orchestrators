@@ -193,7 +193,7 @@ class Orchestrator:
             if not self.test_runners.get(test_id):
                 raise TaskExecutionError(
                     status={"orchestrator": "FAILED"},
-                    message=f"Test {test_id} not implemented in {self}",
+                    message=f"Test {test_id} not implemented in {type(self).__name__}",
                 )
         if scenario_ids is None:
             return
@@ -220,5 +220,5 @@ class Orchestrator:
             if unknown:
                 raise TaskExecutionError(
                     status={"orchestrator": "FAILED"},
-                    message=f"Scenarios {unknown} not defined for test {test_id} in {self}",
+                    message=f"Scenarios {unknown} not defined for test {test_id} in {type(self).__name__}",
                 )
