@@ -100,7 +100,7 @@ def test_orchestrator_unknown_scenario():
     runner = RecordingTestRunner("it", [a])
     orchestrator = Orchestrator(test_runners={"it": runner})
     with pytest.raises(TaskExecutionError) as exc_info:
-        orchestrator.run("subi", "fancy", ["it"], scenario_ids={"it": ["unknown"]})
+        orchestrator.run("subi", "fancy", ["it"], fab=mock(), scenario_ids={"it": ["unknown"]})
     assert exc_info.value.status == {"orchestrator": "FAILED"}
     assert exc_info.value.message.startswith("Scenarios ['unknown'] not defined for test it")
     assert runner.ran == []
