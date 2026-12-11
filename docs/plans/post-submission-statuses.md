@@ -1,6 +1,6 @@
 # Post submission statuses (STARTED, SUCCESS, FAILURE) to FAB (#68)
 
-> **Status:** plan of 2026-12-09, built by 2026-12-09. Based on `main` `772cb98`. Issue
+> **Status:** plan of 2026-12-09, built by 2026-12-11 (S-2: review finding F-1). Based on `main` `772cb98`. Issue
 > [#68](https://github.com/flatland-association/ai4realnet-orchestrators/issues/68) ("Post submission statuses
 > (STARTED, SUCCESS, FAILURE) to FAB, without failing the evaluation if the post fails"). Branch
 > `68-post-submission-statuses`, no PR yet. Open questions: none (§9.1).
@@ -76,7 +76,7 @@ Requirements:
 |---|---|---|---|---|
 | Bump `fab_clientlib==0.13.1` to `0.19.2` in the ai4realnet VM's conda environment (`ai4realnet/vm/railway-orchestrator-freeze.txt`). | Another repo (flatland-infrastructure-infomaniak); deployment. Until then the VM runs as today, without statuses (REQ-7). | Issue's deployment note, Limitations | - | - |
 | Give the orchestrator's Keycloak client the `Admin` client role on int and prod; check how ecml2026's client is set up on prod. | Keycloak configuration of the deployment, not code (Q-2). | Assumptions | - | - |
-| Statuses for failures before `Orchestrator.run` (railway's `check_fab_healthy()`, Celery errors). | Outside the shared `Orchestrator`; the health check is being reworked in flatland-benchmarks#744. | Limitations | - | - |
+| Statuses for failures before `Orchestrator.run` (railway's `check_fab_healthy()`, Celery errors). | Outside the shared `Orchestrator`; its connection leak was fixed in flatland-benchmarks#744 (closed). | Limitations | - | - |
 | Interactive loop: do not post `SUCCESS` while a human still has to complete the submission. | `Orchestrator` does not know a test's loop type (Q-4). | Limitations | - | - |
 | Progress statuses (`STARTED` with "test X - scenario Y", as ecml2026's `_post_started`). | Not asked; one `STARTED` is enough to show the evaluation began. | §4.1 | - | - |
 
@@ -199,6 +199,7 @@ Screenshots: none, nothing in this repo is visible. On int, the submission page 
 | REQ-1, REQ-2 | `STARTED`, then `SUCCESS` after the results | `test_orchestrator_posts_started_and_success` verifies, in order, `STARTED`, the two results posts, `SUCCESS` (`mockito` `InOrder`). Railway integration test reads the statuses back (`SUBMITTED`, `STARTED`, `SUCCESS`). | Unit test ✅ 2026-12-09; integration test: CI (needs Docker). | - |
 | REQ-3 | `FAILURE` with message; general fallback | `test_orchestrator_failure_posts_failure`: runner raises, `FAILURE` with the message posted. `test_orchestrator_failure_falls_back_to_general_failure`: first `FAILURE` post raises, "General failure." posted. | ✅ 2026-12-09 | - |
 | REQ-4, NFR-1 | Failed posts change nothing | `test_orchestrator_status_post_errors_are_ignored`: every status post raises (`ApiException(status=404)`, `ConnectionError`); results posted and same return value. Same with a failing runner: still `TaskExecutionError` with the same message. | ✅ 2026-12-09 | - |
+| NFR-1 (hang) | A Keycloak or FAB that never answers doesn't hang the evaluation (F-1) | `test_orchestrator_status_post_to_unresponsive_keycloak_is_cut_off`, `…_fab_is_cut_off`, `test_fab_oauth_utils.py::test_backend_application_flow_timeout`: a local server that accepts and never answers, timeout 0.5 s; the post returns `False` after about 0.5 s. Without the timeouts both orchestrator tests hang (checked by removing them). | ✅ 2026-12-11 | - |
 | REQ-5 | Outcome unchanged; results failure still fails | `test_orchestrator_status_post_errors_are_ignored` (same return value); `test_orchestrator_results_upload_failure_fails`: results post raises, `TaskExecutionError` and `FAILURE` posted. | ✅ 2026-12-09 | - |
 | REQ-7 | Runs with `fab-clientlib` 0.13.1 | `test_orchestrator_without_statuses_api`: `orchestrator.SubmissionsSubmissionIdsStatusesPostRequest` monkeypatched to `None`; results posted, same return value, no status post and no token fetch for one; with a failing runner the same `TaskExecutionError`. Once, by hand: the unit tests in a venv with `fab-clientlib==0.13.1` (the status tests skipped there), `import ai4realnet_orchestrators.orchestrator` works. | ✅ 2026-12-09: with 0.13.1, 4 passed, 8 status tests skipped. | - |
 | REQ-6 | Clientlib bump keeps results upload | Unit tests and the railway integration test in CI against flatland-benchmarks `main`. | Unit tests ✅ 2026-12-09 with 0.19.2; integration test: CI. | - |
@@ -231,7 +232,10 @@ def run(self, submission_id, submission_data_url, tests=None, fab=None):
 - `_fab(fab)`: returns `fab` if given, else a new `DefaultApi` with a fresh token (Q-1). Used for the results upload
   too; a token failure there fails the evaluation, as today.
 - `_post_status(fab, submission_id, status, message=None) -> bool`: `_fab(fab)` and the post inside one
-  `try/except Exception`; on error a `logger.warning(..., exc_info=e)` and `False`. Token errors are caught too (DP-3,
+  `try/except Exception`; on error a `logger.warning(..., exc_info=e)` and `False`. The token fetch and the post are
+  each bounded by `STATUS_POST_TIMEOUT` (30 s; `backend_application_flow(..., timeout=)`, `_request_timeout=`), so a
+  Keycloak or FAB that accepts the connection but never answers can't hang the evaluation (F-1); the results upload
+  stays unbounded, as today. Token errors are caught too (DP-3,
   the flaw in §3). When `SubmissionsSubmissionIdsStatusesPostRequest` is `None` (0.13.1), it logs one warning
   ("fab-clientlib has no statuses API, status not posted") and returns `False` before fetching a token; `run` then
   skips the "General failure." retry (REQ-7). A `DefaultApi` without the method (an odd mix of versions) raises
@@ -443,10 +447,13 @@ orchestrator's part (`CLAUDE.md`), but `Orchestrator` does not know a test's loo
 
 *Findings from code reviews, PR comments and TODOs, with their status and the commits that fix them.*
 
-None yet (no PR).
+PR [#70](https://github.com/flatland-association/ai4realnet-orchestrators/pull/70) (based on `main` 772cb98,
+checked at 2bc513c), 2026-12-11: F-1 from CleverManu's review thread (approved review, empty body); no conversation
+comments, no TODOs added.
 
 | Fixed | ID | Source | Category | Severity | Finding | Commit message |
 |---|---|---|---|---|---|---|
+| ✅ 68f6fde | F-1 | [CleverManu, `orchestrator.py:140`](https://github.com/flatland-association/ai4realnet-orchestrators/pull/70#discussion_r4888594502) | correctness | medium | Status posts can hang the evaluation: neither the token fetch (`fetch_token` without `timeout`) nor `submissions_submission_ids_statuses_post` (no `_request_timeout`) is bounded. If Keycloak or FAB accepts the connection and never answers, `STARTED` blocks before any test runs; with no Celery time limit the worker slot is held forever (power grid runs `-P solo`). Breaks NFR-1 for the hang case. Proposed: a 30 s `STATUS_POST_TIMEOUT` for both, passed through `backend_application_flow`. | `fix(orchestrator): bound the status posts and their token fetch with a timeout.` |
 
 ## 10. Glossary
 
@@ -473,6 +480,7 @@ None yet (no PR).
 | ID | Findings | Step | Category | Severity | Commit message | Commit(s) | Needs | Blocked by |
 |---|---|---|---|---|---|---|---|---|
 | ✅ S-1 | - | Bump `fab-clientlib` to 0.19.2 (root `requirements.txt`, `power_grid/pyproject.toml`, `uv.lock`); post the statuses in `Orchestrator.run` (§4.3); limitations in its docstring; guarded import of the statuses request class (REQ-7); unit tests of §4.2; `mockito>=2` in `requirements-dev.txt`; mock `fab` in `test_orchestrator_undefined_test`; statuses read back in the railway integration test. | feature | - | `feat(orchestrator): post STARTED, SUCCESS and FAILURE submission statuses to FAB.` | 6a6dd01 | - | - |
+| ✅ S-2 | F-1 | Bound the status posts by a timeout (30 s): `STATUS_POST_TIMEOUT` as `_request_timeout` of `submissions_submission_ids_statuses_post` and as `timeout` of the token fetch (`backend_application_flow(..., timeout=None)` passing it to `fetch_token`); the results upload stays unbounded as today; tests verify the timeout argument, and a hanging token fetch or post is cut off. | correctness | medium | `fix(orchestrator): bound the status posts and their token fetch with a timeout.` | 68f6fde | S-1 | - |
 
 One step: the bump is needed by the code and the tests (the request model is imported), so it can't be green alone.
 Q-2 blocks only the deployment, not the step.
@@ -488,6 +496,7 @@ Q-2 blocks only the deployment, not the step.
 | File | Adds |
 |---|---|
 | `docs/plans/post-submission-statuses.md` | This plan. |
+| `ai4realnet_orchestrators/test_fab_oauth_utils.py` | `test_backend_application_flow_timeout` (F-1). |
 
 ### 12.2 Modified files
 
@@ -495,12 +504,13 @@ Q-2 blocks only the deployment, not the step.
 
 | File | Changes |
 |---|---|
-| `ai4realnet_orchestrators/orchestrator.py` | Guarded import of `SubmissionsSubmissionIdsStatusesPostRequest`; `Status` enum; `Orchestrator._fab`, `_post_status`, `_status_message`; status posts in `run`; module `logger`; docstring limitations. |
-| `ai4realnet_orchestrators/test_orchestrator.py` | New tests of §4.2 (the status tests skipped without the statuses API); `test_orchestrator` unchanged, so it also runs with 0.13.1; mock `fab` in `test_orchestrator_undefined_test`. |
+| `ai4realnet_orchestrators/orchestrator.py` | Guarded import of `SubmissionsSubmissionIdsStatusesPostRequest`; `Status` enum; `Orchestrator._fab`, `_post_status`, `_status_message`; status posts in `run`; module `logger`; docstring limitations; `STATUS_POST_TIMEOUT` for the status posts and their token fetch (F-1). |
+| `ai4realnet_orchestrators/fab_oauth_utils.py` | `backend_application_flow(..., timeout=None)`, passed to `fetch_token`; default keeps today's behaviour (F-1). |
+| `ai4realnet_orchestrators/test_orchestrator.py` | New tests of §4.2 (the status tests skipped without the statuses API); `test_orchestrator` unchanged, so it also runs with 0.13.1; mock `fab` in `test_orchestrator_undefined_test`; status-post verifications with `_request_timeout`, hang tests against an unresponsive local server (F-1). |
 | `ai4realnet_orchestrators/railway/integrationtests/test_containers_railway.py` | `_generic_run` reads the submission's statuses and asserts `STARTED`, `SUCCESS`. |
 | `requirements.txt` | `fab-clientlib==0.19.2`. |
 | `ai4realnet_orchestrators/power_grid/pyproject.toml`, `uv.lock` | `fab-clientlib==0.19.2`. The `uv.lock` entry is edited by hand from PyPI's metadata (version, sdist and wheel URLs, hashes, sizes; same dependencies as 0.13.1): `uv lock` can't re-resolve in the sandbox, because a git dependency has an SSH-only submodule (`git@github.com:AI4REALNET/grid2op-scenario.git`). `uv lock --check` passes offline. |
 | `requirements-dev.txt` | `mockito>=2`, for `InOrder` in `test_orchestrator.py`. |
 
 Unchanged on purpose: the domain Celery tasks, `check_fab_healthy()`, the `TestRunner`s, `TaskExecutionError`,
-`fab_oauth_utils.py`, environment variables, `.github/workflows/checks.yaml`.
+the results upload's (unbounded) requests, environment variables, `.github/workflows/checks.yaml`.
