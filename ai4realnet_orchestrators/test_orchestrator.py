@@ -2,7 +2,7 @@ import uuid
 
 import mockito
 import pytest
-from mockito import mock, when, verify
+from mockito import mock, when, verify, verifyZeroInteractions
 
 from ai4realnet_orchestrators.orchestrator import Orchestrator, TaskExecutionError
 from ai4realnet_orchestrators.test_runner import TestRunner
@@ -98,9 +98,52 @@ def test_orchestrator_restricted_scenarios():
 def test_orchestrator_unknown_scenario():
     a = str(uuid.uuid4())
     runner = RecordingTestRunner("it", [a])
+    fab: DefaultApi = mock()
     orchestrator = Orchestrator(test_runners={"it": runner})
     with pytest.raises(TaskExecutionError) as exc_info:
-        orchestrator.run("subi", "fancy", ["it"], fab=mock(), scenario_ids={"it": ["unknown"]})
+        orchestrator.run("subi", "fancy", ["it"], fab=fab, scenario_ids={"it": ["unknown"]})
     assert exc_info.value.status == {"orchestrator": "FAILED"}
     assert exc_info.value.message.startswith("Scenarios ['unknown'] not defined for test it")
     assert runner.ran == []
+    verifyZeroInteractions(fab)
+
+
+def test_orchestrator_bad_restriction_on_later_test_runs_nothing():
+    """All tests are checked before any runs, so nothing is run or posted for a bad restriction on a later test."""
+    a = str(uuid.uuid4())
+    first, second = RecordingTestRunner("first", [a]), RecordingTestRunner("second", [a])
+    fab: DefaultApi = mock()
+    orchestrator = Orchestrator(test_runners={"first": first, "second": second})
+    with pytest.raises(TaskExecutionError) as exc_info:
+        orchestrator.run("subi", "fancy", ["first", "second"], fab=fab, scenario_ids={"second": ["typo"]})
+    assert exc_info.value.message.startswith("Scenarios ['typo'] not defined for test second")
+    assert first.ran == []
+    verifyZeroInteractions(fab)
+
+
+def test_orchestrator_unknown_later_test_runs_nothing():
+    a = str(uuid.uuid4())
+    first = RecordingTestRunner("first", [a])
+    fab: DefaultApi = mock()
+    with pytest.raises(TaskExecutionError) as exc_info:
+        Orchestrator(test_runners={"first": first}).run("subi", "fancy", ["first", "else"], fab=fab)
+    assert exc_info.value.message.startswith("Test else not implemented in")
+    assert first.ran == []
+    verifyZeroInteractions(fab)
+
+
+@pytest.mark.parametrize("scenario_ids, message", [
+    ({"it": []}, "Scenarios for test it must be a non-empty list without duplicates"),
+    ({"it": ["A", "A"]}, "Scenarios for test it must be a non-empty list without duplicates"),
+    ({"it": "A"}, "Scenarios for test it must be a list of scenario IDs"),
+    (["A"], "Scenario restriction must map test IDs to lists of scenario IDs"),
+])
+def test_orchestrator_invalid_restriction(scenario_ids, message):
+    runner = RecordingTestRunner("it", ["A", "B"])
+    fab: DefaultApi = mock()
+    with pytest.raises(TaskExecutionError) as exc_info:
+        Orchestrator(test_runners={"it": runner}).run("subi", "fancy", ["it"], fab=fab, scenario_ids=scenario_ids)
+    assert exc_info.value.status == {"orchestrator": "FAILED"}
+    assert exc_info.value.message.startswith(message)
+    assert runner.ran == []
+    verifyZeroInteractions(fab)

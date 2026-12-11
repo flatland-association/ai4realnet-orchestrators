@@ -1,6 +1,6 @@
 import os
 import traceback
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from fab_clientlib import Configuration, ApiClient, DefaultApi, ResultsSubmissionsSubmissionIdTestsTestIdsPostRequestDataInner, \
     ResultsSubmissionsSubmissionIdTestsTestIdsPostRequest
@@ -44,25 +44,18 @@ class Orchestrator:
           re-use FAB API client. Used in testing.
         scenario_ids : Dict[str, List[str]]
           optional map from test_id to the scenario IDs to run; a test without a key runs all its scenarios.
+          Checked for all tests before any test runs: a non-empty list of distinct scenario IDs the test's runner
+          defines.
         """
         try:
+            # check all tests before running any, so a bad test or restriction can't leave partial results behind
+            self._check_tests(tests, scenario_ids)
             for test_id in tests:
-                test_runner = self.test_runners.get(test_id)
-                if not test_runner:
-                    raise TaskExecutionError(
-                        status={"orchestrator": "FAILED"},
-                        message=f"Test {test_id} not implemented in {self}",
-                    )
+                test_runner = self.test_runners[test_id]
                 requested = (scenario_ids or {}).get(test_id)
-                if requested:
-                    unknown = [scenario_id for scenario_id in requested if scenario_id not in test_runner.scenario_ids]
-                    if unknown:
-                        raise TaskExecutionError(
-                            status={"orchestrator": "FAILED"},
-                            message=f"Scenarios {unknown} not defined for test {test_id} in {self}",
-                        )
                 test_runner.init(submission_data_url=submission_data_url, submission_id=submission_id)
-                results = test_runner.run(scenario_ids=requested) if requested else test_runner.run()
+                # pass scenario_ids only when restricted, so run() overrides without the parameter keep working unrestricted
+                results = test_runner.run(scenario_ids=requested) if requested is not None else test_runner.run()
                 print(results)
 
                 if fab is None:
@@ -94,3 +87,42 @@ class Orchestrator:
                 status={"orchestrator": "FAILED"},
                 message=f"Run submission {submission_id} for test {tests} on submission data URL {submission_data_url} failed with {e}, {traceback.format_exc()}",
             )
+
+    def _check_tests(self, tests: List[str], scenario_ids: Optional[Dict[str, List[str]]]) -> None:
+        """
+        Raises `TaskExecutionError` for a test without runner, or a malformed, empty or duplicate restriction or
+        one naming scenarios the test's runner doesn't define.
+        """
+        for test_id in tests:
+            if not self.test_runners.get(test_id):
+                raise TaskExecutionError(
+                    status={"orchestrator": "FAILED"},
+                    message=f"Test {test_id} not implemented in {self}",
+                )
+        if scenario_ids is None:
+            return
+        if not isinstance(scenario_ids, dict):
+            raise TaskExecutionError(
+                status={"orchestrator": "FAILED"},
+                message=f"Scenario restriction must map test IDs to lists of scenario IDs, got {scenario_ids!r}",
+            )
+        for test_id in tests:
+            requested = scenario_ids.get(test_id)
+            if requested is None:
+                continue
+            if not isinstance(requested, list) or not all(isinstance(scenario_id, str) for scenario_id in requested):
+                raise TaskExecutionError(
+                    status={"orchestrator": "FAILED"},
+                    message=f"Scenarios for test {test_id} must be a list of scenario IDs, got {requested!r}",
+                )
+            if not requested or len(set(requested)) != len(requested):
+                raise TaskExecutionError(
+                    status={"orchestrator": "FAILED"},
+                    message=f"Scenarios for test {test_id} must be a non-empty list without duplicates, got {requested}",
+                )
+            unknown = [scenario_id for scenario_id in requested if scenario_id not in self.test_runners[test_id].scenario_ids]
+            if unknown:
+                raise TaskExecutionError(
+                    status={"orchestrator": "FAILED"},
+                    message=f"Scenarios {unknown} not defined for test {test_id} in {self}",
+                )

@@ -44,7 +44,7 @@ class TestRunner:
           scenario_id, key, value
         """
         results = []
-        for scenario_id in scenario_ids or self.scenario_ids:
+        for scenario_id in (scenario_ids if scenario_ids is not None else self.scenario_ids):
             scenario_results = self.run_scenario(scenario_id, self.submission_id)
             for key, value in scenario_results.items():
                 results.append((scenario_id, key, value))
