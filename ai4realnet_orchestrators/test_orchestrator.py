@@ -1,3 +1,5 @@
+import socket
+import time
 import uuid
 
 import mockito
@@ -5,7 +7,7 @@ import pytest
 from mockito import mock, when, verify, InOrder, ARGS, KWARGS
 
 from ai4realnet_orchestrators import orchestrator as orchestrator_module
-from ai4realnet_orchestrators.orchestrator import Orchestrator, TaskExecutionError, SubmissionsSubmissionIdsStatusesPostRequest
+from ai4realnet_orchestrators.orchestrator import Orchestrator, TaskExecutionError, SubmissionsSubmissionIdsStatusesPostRequest, STATUS_POST_TIMEOUT
 from ai4realnet_orchestrators.test_runner import TestRunner
 from fab_clientlib import ApiException, DefaultApi, ResultsSubmissionsSubmissionIdTestsTestIdsPostRequest, ResultsSubmissionsSubmissionIdTestsTestIdsPostRequestDataInner
 
@@ -174,9 +176,9 @@ def test_orchestrator_posts_started_and_success():
     ret = Orchestrator(test_runners={"dummy": test_runner}).run("subi", "fancy", ["dummy"], fab=fab)
 
     assert ret["status"] == "SUCCESS"
-    in_order.verify(fab).submissions_submission_ids_statuses_post(["subi"], _status("STARTED"))
+    in_order.verify(fab).submissions_submission_ids_statuses_post(["subi"], _status("STARTED"), _request_timeout=STATUS_POST_TIMEOUT)
     in_order.verify(fab).results_submissions_submission_id_tests_test_ids_post(...)
-    in_order.verify(fab).submissions_submission_ids_statuses_post(["subi"], _status("SUCCESS"))
+    in_order.verify(fab).submissions_submission_ids_statuses_post(["subi"], _status("SUCCESS"), _request_timeout=STATUS_POST_TIMEOUT)
     mockito.unstub()
 
 
@@ -190,10 +192,10 @@ def test_orchestrator_failure_posts_failure():
 
     assert "NotImplementedError" in exc_info.value.message
     assert "Traceback" in exc_info.value.message
-    verify(fab).submissions_submission_ids_statuses_post(["subi"], _status("STARTED"))
-    verify(fab).submissions_submission_ids_statuses_post(["subi"], _status("FAILURE", "NotImplementedError: KPI-AF-029"))
-    verify(fab, times=0).submissions_submission_ids_statuses_post(["subi"], _status("SUCCESS"))
-    verify(fab, times=0).submissions_submission_ids_statuses_post(["subi"], _status("FAILURE", "General failure."))
+    verify(fab).submissions_submission_ids_statuses_post(["subi"], _status("STARTED"), _request_timeout=STATUS_POST_TIMEOUT)
+    verify(fab).submissions_submission_ids_statuses_post(["subi"], _status("FAILURE", "NotImplementedError: KPI-AF-029"), _request_timeout=STATUS_POST_TIMEOUT)
+    verify(fab, times=0).submissions_submission_ids_statuses_post(["subi"], _status("SUCCESS"), _request_timeout=STATUS_POST_TIMEOUT)
+    verify(fab, times=0).submissions_submission_ids_statuses_post(["subi"], _status("FAILURE", "General failure."), _request_timeout=STATUS_POST_TIMEOUT)
     mockito.unstub()
 
 
@@ -206,21 +208,21 @@ def test_orchestrator_failure_message_is_cut_to_fab_column_length():
         orchestrator.run("subi", "fancy", ["long"], fab=fab)
 
     message = ("ValueError: " + "x" * 5000)[:1024]
-    verify(fab).submissions_submission_ids_statuses_post(["subi"], _status("FAILURE", message))
+    verify(fab).submissions_submission_ids_statuses_post(["subi"], _status("FAILURE", message), _request_timeout=STATUS_POST_TIMEOUT)
     mockito.unstub()
 
 
 @requires_statuses_api
 def test_orchestrator_failure_falls_back_to_general_failure():
     fab: DefaultApi = mock()
-    when(fab).submissions_submission_ids_statuses_post(["subi"], _status("FAILURE", "NotImplementedError: KPI-AF-029")).thenRaise(
+    when(fab).submissions_submission_ids_statuses_post(["subi"], _status("FAILURE", "NotImplementedError: KPI-AF-029"), _request_timeout=STATUS_POST_TIMEOUT).thenRaise(
         ValueError("too long"))
     orchestrator = Orchestrator(test_runners={"af029": _failing_runner(NotImplementedError("KPI-AF-029"))})
 
     with pytest.raises(TaskExecutionError):
         orchestrator.run("subi", "fancy", ["af029"], fab=fab)
 
-    verify(fab).submissions_submission_ids_statuses_post(["subi"], _status("FAILURE", "General failure."))
+    verify(fab).submissions_submission_ids_statuses_post(["subi"], _status("FAILURE", "General failure."), _request_timeout=STATUS_POST_TIMEOUT)
     mockito.unstub()
 
 
@@ -260,7 +262,7 @@ def test_orchestrator_results_upload_failure_fails():
         Orchestrator(test_runners={"dummy": test_runner}).run("subi", "fancy", ["dummy"], fab=fab)
 
     assert "FAB down" in exc_info.value.message
-    verify(fab).submissions_submission_ids_statuses_post(["subi"], _status("FAILURE", "ConnectionError: FAB down"))
+    verify(fab).submissions_submission_ids_statuses_post(["subi"], _status("FAILURE", "ConnectionError: FAB down"), _request_timeout=STATUS_POST_TIMEOUT)
     mockito.unstub()
 
 
@@ -275,8 +277,12 @@ def test_orchestrator_fresh_client_per_call():
 
     Orchestrator(test_runners={"dummy": test_runner}).run("subi", "fancy", ["dummy"])
 
-    # STARTED, results, SUCCESS: one token each
+    # STARTED, results, SUCCESS: one token each; the status posts' token fetches are bounded, the results' as before
     verify(orchestrator_module, times=3).backend_application_flow(...)
+    verify(orchestrator_module, times=2).backend_application_flow(
+        orchestrator_module.CLIENT_ID, orchestrator_module.CLIENT_SECRET, orchestrator_module.TOKEN_URL, timeout=STATUS_POST_TIMEOUT)
+    verify(orchestrator_module, times=1).backend_application_flow(
+        orchestrator_module.CLIENT_ID, orchestrator_module.CLIENT_SECRET, orchestrator_module.TOKEN_URL, timeout=None)
     verify(fab, times=2).submissions_submission_ids_statuses_post(...)
     verify(fab, times=1).results_submissions_submission_id_tests_test_ids_post(...)
     mockito.unstub()
@@ -304,4 +310,46 @@ def test_orchestrator_without_statuses_api(monkeypatch):
         Orchestrator(test_runners={"af029": _failing_runner(NotImplementedError("KPI-AF-029"))}).run("subi", "fancy", ["af029"], fab=fab)
     assert exc_info.value.message.startswith("Run submission subi for test ['af029'] on submission data URL fancy failed with KPI-AF-029")
     verify(fab, times=0).submissions_submission_ids_statuses_post(...)
+    mockito.unstub()
+
+
+@pytest.fixture
+def unresponsive_url():
+    """URL of a server that accepts connections but never answers."""
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.bind(("127.0.0.1", 0))
+    server.listen(8)
+    yield f"http://127.0.0.1:{server.getsockname()[1]}"
+    server.close()
+
+
+@requires_statuses_api
+def test_orchestrator_status_post_to_unresponsive_keycloak_is_cut_off(monkeypatch, unresponsive_url):
+    """Status posts must not hang the evaluation when Keycloak accepts the connection but never answers (F-1)."""
+    monkeypatch.setattr(orchestrator_module, "STATUS_POST_TIMEOUT", 0.5)
+    monkeypatch.setattr(orchestrator_module, "TOKEN_URL", f"{unresponsive_url}/token")
+    # oauthlib refuses plain http otherwise
+    monkeypatch.setenv("OAUTHLIB_INSECURE_TRANSPORT", "1")
+
+    start = time.time()
+    posted = Orchestrator()._post_status(None, str(uuid.uuid4()), orchestrator_module.Status.started)
+
+    assert not posted
+    # cut off by the timeout, not failed for another reason
+    assert 0.4 < time.time() - start < 10
+
+
+@requires_statuses_api
+def test_orchestrator_status_post_to_unresponsive_fab_is_cut_off(monkeypatch, unresponsive_url):
+    """Status posts must not hang the evaluation when FAB accepts the connection but never answers (F-1)."""
+    monkeypatch.setattr(orchestrator_module, "STATUS_POST_TIMEOUT", 0.5)
+    monkeypatch.setattr(orchestrator_module, "FAB_API_URL", unresponsive_url)
+    when(orchestrator_module).backend_application_flow(...).thenReturn({"access_token": "token"})
+
+    start = time.time()
+    posted = Orchestrator()._post_status(None, str(uuid.uuid4()), orchestrator_module.Status.started)
+
+    assert not posted
+    # cut off by the timeout, not failed for another reason
+    assert 0.4 < time.time() - start < 10
     mockito.unstub()

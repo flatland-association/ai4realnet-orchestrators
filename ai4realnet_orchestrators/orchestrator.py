@@ -26,6 +26,8 @@ TOKEN_URL = os.environ.get("TOKEN_URL", "https://keycloak.flatland.cloud/realms/
 # FAB's submission_statuses.message is VARCHAR(1024).
 STATUS_MESSAGE_MAX_LENGTH = 1024
 GENERAL_FAILURE_MESSAGE = "General failure."
+# Seconds a status post (and its token fetch) may take: a Keycloak or FAB that never answers must not hang the evaluation.
+STATUS_POST_TIMEOUT = 30
 
 
 class Status(Enum):
@@ -118,19 +120,21 @@ class Orchestrator:
             )
 
     @staticmethod
-    def _fab(fab: Optional[DefaultApi]) -> DefaultApi:
+    def _fab(fab: Optional[DefaultApi], timeout: Optional[float] = None) -> DefaultApi:
         """
         Returns `fab` if given, else a new FAB client with a fresh token, so a long test cannot outlive the token.
+        `timeout` (seconds) bounds the token fetch; None waits forever.
         """
         if fab is not None:
             return fab
-        token = backend_application_flow(CLIENT_ID, CLIENT_SECRET, TOKEN_URL)
+        token = backend_application_flow(CLIENT_ID, CLIENT_SECRET, TOKEN_URL, timeout=timeout)
         return DefaultApi(ApiClient(configuration=Configuration(host=FAB_API_URL, access_token=token["access_token"])))
 
     def _post_status(self, fab: Optional[DefaultApi], submission_id: str, status: Status, message: str = None) -> bool:
         """
         Posts a submission status to FAB. Never raises: a failure (token, network, FAB answering 4xx/5xx, a
-        fab-clientlib without the statuses API) is logged as a warning.
+        fab-clientlib without the statuses API) is logged as a warning. The token fetch and the post are each bounded
+        by `STATUS_POST_TIMEOUT`, so a Keycloak or FAB that never answers can't hang the evaluation.
 
         Returns
         -------
@@ -141,8 +145,9 @@ class Orchestrator:
             logger.warning(f"fab-clientlib has no statuses API, {status.value} not posted for submission_id={submission_id}.")
             return False
         try:
-            self._fab(fab).submissions_submission_ids_statuses_post(
-                [submission_id], SubmissionsSubmissionIdsStatusesPostRequest(status=status.value, message=message))
+            self._fab(fab, timeout=STATUS_POST_TIMEOUT).submissions_submission_ids_statuses_post(
+                [submission_id], SubmissionsSubmissionIdsStatusesPostRequest(status=status.value, message=message),
+                _request_timeout=STATUS_POST_TIMEOUT)
             return True
         except Exception as e:
             logger.warning(f"Could not post {status.value} for submission_id={submission_id}.", exc_info=e)
