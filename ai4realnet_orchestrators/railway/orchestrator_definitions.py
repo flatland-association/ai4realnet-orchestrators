@@ -20,6 +20,10 @@ from ai4realnet_orchestrators.railway.test_runner_robustness_resilience_kpi_069_
   TestRunner_KPI_SF_077_Railway,
   TestRunner_KPI_RF_078_Railway,
 )
+from ai4realnet_orchestrators.railway.test_runner_xai_kpis_086_087 import (
+  TestRunner_KPI_EF_086_Railway,
+  TestRunner_KPI_EF_087_Railway
+)
 
 railway_orchestrator = Orchestrator(
   test_runners={
@@ -376,6 +380,18 @@ railway_orchestrator = Orchestrator(
     # KPI-SF-077: Similarity state to unperturbed situation (Railway)
     "d432299f-dbee-46ba-9e15-77954086440a": TestRunner_KPI_SF_077_Railway(
       test_id="d432299f-dbee-46ba-9e15-77954086440a", scenario_ids=['367a8b12-1b87-42f1-9400-4ecf96d6b617'], benchmark_id="31ea606b-681a-437a-85b9-7c81d4ccc287"
+    ),
+    #
+    # KPI-EF-086: Explainability Robustness
+    "89919375-8b53-4e3f-8382-a97e0af7eb56": TestRunner_KPI_EF_086_Railway(
+      test_id="89919375-8b53-4e3f-8382-a97e0af7eb56", scenario_ids=['e36d1ef8-939c-4cd8-a660-0a224ce24aa0'],
+      benchmark_id="3810191b-8cfd-4b03-86b2-f7e530aab30d"
+    ),
+
+    # KPI-EF-087: Explainability Faithfulness
+    "ce7d0394-1aa0-41c2-84b7-dfcfe006eb8b": TestRunner_KPI_EF_087_Railway(
+      test_id="ce7d0394-1aa0-41c2-84b7-dfcfe006eb8b", scenario_ids=['53b0db0e-7092-455b-9e2c-327ee017f776'],
+      benchmark_id="3810191b-8cfd-4b03-86b2-f7e530aab30d"
     ),
     #
     #     # KPI-RS-091: Reflection on operator trust  (Railway)
