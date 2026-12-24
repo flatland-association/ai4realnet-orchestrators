@@ -6,6 +6,11 @@ typing-extensions >= 4.7.1
 oauthlib >=3.2.2
 requests-oauthlib >=2.0.0
 celery==5.5.2
+# tracing, off unless OTEL_TRACES_EXPORTER is set (ai4realnet_orchestrators/telemetry.py)
+opentelemetry-api==1.46.2
+opentelemetry-sdk==1.46.2
+opentelemetry-exporter-otlp-proto-http==1.46.2
+opentelemetry-instrumentation-celery==0.67b2
 # DEPENDENCY SWITCH:
 #git+https://github.com/flatland-association/flatland-benchmarks.git@feature/integration-api-changes#subdirectory=fab-clientlib
 fab-clientlib==0.19.2

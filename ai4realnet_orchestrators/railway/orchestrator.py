@@ -5,8 +5,10 @@ import ssl
 from typing import List
 
 from celery import Celery
+from celery.signals import worker_process_init
 
 from ai4realnet_orchestrators.railway.orchestrator_definitions import railway_orchestrator
+from ai4realnet_orchestrators.telemetry import mark_submission, setup_tracing
 # NOTE: import YourTestRunner implementations here:
 from fab_clientlib import ApiClient, DefaultApi, Configuration
 
@@ -25,11 +27,18 @@ app = Celery(
 )
 
 
+@worker_process_init.connect(weak=False)
+def init_tracing(*args, **kwargs):
+  # per worker process: continues the FAB backend's trace from the task message (telemetry.py), off without OTEL_TRACES_EXPORTER
+  setup_tracing("ai4realnet-orchestrator-railway")
+
+
 # https:#docs.celeryq.dev/en/stable/userguide/tasks.html#bound-tasks: A task being bound means the first argument to the task will always be the task instance (self).
 # https:#docs.celeryq.dev/en/stable/userguide/tasks.html#names: Every task must have a unique name.
 @app.task(name="Railway", bind=True)
 def orchestrator(self, submission_data_url: str, tests: List[str] = None, **kwargs):
   submission_id = self.request.id
+  mark_submission(submission_id)
   benchmark_id = orchestrator.name
   logger.info(
     f"Queue/task {benchmark_id} received submission {submission_id} with submission_data_url={submission_data_url} for tests={tests}"

@@ -1,6 +1,8 @@
 from abc import abstractmethod
 from typing import List, Tuple
 
+from ai4realnet_orchestrators.telemetry import scenario_span
+
 
 class TestRunner:
     def __init__(self, test_id: str, scenario_ids: List[str] = None, benchmark_id: str = None):
@@ -45,7 +47,10 @@ class TestRunner:
         """
         results = []
         for scenario_id in (scenario_ids if scenario_ids is not None else self.scenario_ids):
-            scenario_results = self.run_scenario(scenario_id, self.submission_id)
+            # one span per scenario (telemetry.py), off without OTEL_TRACES_EXPORTER
+            with scenario_span(self.submission_id, self.test_id, scenario_id) as span:
+                scenario_results = self.run_scenario(scenario_id, self.submission_id)
+                span.set_attribute("outcome", "Complete")
             for key, value in scenario_results.items():
                 results.append((scenario_id, key, value))
         return results
