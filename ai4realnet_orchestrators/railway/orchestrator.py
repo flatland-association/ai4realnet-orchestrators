@@ -5,7 +5,8 @@ import ssl
 from typing import List
 
 from celery import Celery
-from celery.signals import worker_process_init
+from celery.app.log import TaskFormatter
+from celery.signals import after_setup_logger, worker_process_init
 
 from ai4realnet_orchestrators.railway.orchestrator_definitions import railway_orchestrator
 from ai4realnet_orchestrators.telemetry import mark_submission, setup_tracing
@@ -31,6 +32,14 @@ app = Celery(
 def init_tracing(*args, **kwargs):
   # per worker process: continues the FAB backend's trace from the task message (telemetry.py), off without OTEL_TRACES_EXPORTER
   setup_tracing("ai4realnet-orchestrator-railway")
+
+
+@after_setup_logger.connect(weak=False)
+def log_submission_id(logger, format, colorize, *args, **kwargs):
+  # every log line of a task ends with submission_id=<id> (Celery's task id, which FAB sets to the submission's ID), so
+  # Loki finds a submission's whole log (flatland-benchmarks observability/alloy/pipeline.alloy); outside a task "???"
+  for handler in logger.handlers:
+    handler.setFormatter(TaskFormatter(format + " submission_id=%(task_id)s", use_color=colorize))
 
 
 # https:#docs.celeryq.dev/en/stable/userguide/tasks.html#bound-tasks: A task being bound means the first argument to the task will always be the task instance (self).
