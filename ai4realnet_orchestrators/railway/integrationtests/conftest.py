@@ -11,13 +11,22 @@ logger = logging.getLogger(__name__)
 
 
 def _print_output(stdout, stderr):
-  print(f"stdout: {stdout}")
-  print(f"stderr: {stderr}")
+  # each stream starts on a line of its own, an empty one is left out
+  for name, text in (("stdout", stdout), ("stderr", stderr)):
+    if text.strip():
+      print(f"{name}:\n{text.rstrip()}")
+
+
+def _compose_logs(basic: DockerCompose) -> tuple[str, str]:
+  # as basic.get_logs(), with every line's time from Docker (RFC 3339), also for services that log none themselves;
+  # stdout holds the containers' stdout and stderr, stderr only docker compose's own messages
+  logs: CompletedProcess = basic._run_command(cmd=[*basic.compose_command_property, "logs", "--timestamps"])
+  return logs.stdout.decode(errors="ignore"), logs.stderr.decode(errors="ignore")
 
 
 def _dump_compose_logs(basic: DockerCompose):
   try:
-    stdout, stderr = basic.get_logs()
+    stdout, stderr = _compose_logs(basic)
     _print_output(stdout, stderr)
   except Exception as e:
     print(f"Could not get logs from docker compose: {e}")
@@ -63,11 +72,10 @@ def test_containers_fixture(request):
     # TODO workaround for testcontainers not supporting streaming to logger
     start_time = time.time()
     logger.info("/ start get docker compose logs")
-    stdout, stderr = basic.get_logs()
-    logger.info("stdout from docker compose")
-    logger.info(stdout)
-    logger.warning("stderr from docker compose")
-    logger.warning(stderr)
+    stdout, stderr = _compose_logs(basic)
+    logger.info(f"docker compose logs:\n{stdout.rstrip()}")
+    if stderr.strip():
+      logger.warning(f"docker compose messages:\n{stderr.rstrip()}")
     duration = time.time() - start_time
     logger.info(f"\\ end get docker compose logs. Took {duration:.2f} seconds.")
 
