@@ -56,7 +56,14 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Run tests
         run: |
-          python -m pip install -r requirements.txt -r requirements-dev.txt -r ai4realnet_orchestrators/railway/requirements.txt
+          # the VM's packages (requirements-vm.txt), exactly, as the VM installs them; the test tools first, so the
+          # --no-deps install sets the versions last
+          python -m pip install -r requirements-dev.txt
+          python -m pip install --no-deps -r ai4realnet_orchestrators/railway/requirements-vm.txt --extra-index-url https://download.pytorch.org/whl/cpu
+          python -m pip check
+          # the requirements files need nothing that the VM's list lacks
+          python -m pip install --dry-run -r requirements.txt -r ai4realnet_orchestrators/railway/requirements.txt | tee /tmp/dry-run.txt
+          if grep -q "^Would install" /tmp/dry-run.txt; then echo "::error::requirements.txt or railway/requirements.txt need packages that railway/requirements-vm.txt lacks (above)"; exit 1; fi
           pytest -s -m "not integration" ai4realnet_orchestrators/railway
   test-ai4realnet-orchestrator-railway-integration:
     permissions:
