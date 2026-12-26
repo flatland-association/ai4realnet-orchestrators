@@ -14,7 +14,7 @@ DRAIN_SECONDS = 10
 def log_subprocess_output(pipe, level=logging.DEBUG, label="", collect: bool = False) -> Optional[List[str]]:
     s = []
     for line in pipe.readlines():
-        logger.log(level, "[from subprocess %s] %s", label, line)
+        logger.log(level, "[from subprocess %s] %s", label, line.rstrip("\n"))
         if collect:
             s.append(line)
     if collect:
