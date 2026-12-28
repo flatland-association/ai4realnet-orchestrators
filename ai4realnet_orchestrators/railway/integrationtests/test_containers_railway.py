@@ -49,12 +49,12 @@ def run_task(task_queue_name: str, submission_id: str, submission_data_url: str,
     f"\\ End waiting for submission from portal for submission_id={submission_id}. Took {duration} seconds.")
 
 
-def _assert_submission_output_logged(submission_id: str):
+def _assert_submission_output_logged(submission_id: uuid.UUID):
   """The submission container's output is in the orchestrator's log at INFO (the worker runs with `-l info`), each line
   marked with the container's name and ending with the task's submission_id, as Loki needs it."""
   logs = subprocess.run(["docker", "compose", "--profile", "full", "logs", "--no-color", "--no-log-prefix",
                          "ai4realnet-orchestrator-railway"], cwd="../..", capture_output=True, check=True).stdout.decode(errors="ignore")
-  marked = re.compile(r"\[from subprocess railway-submission-[0-9a-f-]{36}\] .* submission_id=" + re.escape(submission_id) + r"$")
+  marked = re.compile(r"\[from subprocess railway-submission-[0-9a-f-]{36}\] .* submission_id=" + re.escape(str(submission_id)) + r"$")
   lines = [line for line in logs.splitlines() if marked.search(line)]
   logger.info(f"{len(lines)} lines of the submission's output in the orchestrator's log")
   assert lines, "no line of the submission container's output in the orchestrator's log"
