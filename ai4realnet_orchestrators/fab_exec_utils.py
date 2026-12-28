@@ -64,7 +64,8 @@ def exec_with_logging(exec_args: List[str], log_level_stdout=logging.DEBUG, log_
     """
     Runs `exec_args` and logs its output (stdout and stderr together, at `log_level_stdout`), each line as
     `[from subprocess <label>] <line>`; `label` defaults to `exec_args`, `max_log_bytes` caps what is logged (see
-    `log_subprocess_output`).
+    `log_subprocess_output`). With `max_log_bytes` (untrusted output, e.g. a submission's container), a failure's
+    `RuntimeError` names only the exit code, not the output, which is in the log already, capped.
 
     With `timeout` (seconds), a command still running then is stopped, in this order: `on_timeout` (e.g. `docker kill`
     of the container the command runs), then a kill of the process, then its output so far is collected for at most
@@ -102,6 +103,8 @@ def exec_with_logging(exec_args: List[str], log_level_stdout=logging.DEBUG, log_
                                      max_log_bytes=max_log_bytes)
         logger.debug("\\ End %s", exec_args)
         if proc.returncode != 0:
+            if max_log_bytes is not None:
+                raise RuntimeError(f"Failed to run {exec_args} with returncode={proc.returncode}, see its output in the log.")
             raise RuntimeError(f"Failed to run {exec_args} with returncode={proc.returncode}. Stdout={stdout}. Stderr={stderr}")
         return stdo, stde
     except (OSError, subprocess.CalledProcessError) as exception:

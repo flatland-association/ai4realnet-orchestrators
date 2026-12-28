@@ -56,3 +56,17 @@ def test_alloy_fields_in_the_output_are_defused(caplog):
   exec_with_logging(args, log_level_stdout=logging.INFO, label="x")
   assert (logging.INFO, f"[from subprocess x] x submission_id:{other} trace_id:{'0' * 32} span_id:{'0' * 16}") in _logged(caplog)
 
+
+def test_a_failure_with_max_log_bytes_names_no_output():
+  args = [sys.executable, "-c", "print('secret' + '-ish'); raise SystemExit(3)"]
+  with pytest.raises(RuntimeError) as e:
+    exec_with_logging(args, label="x", max_log_bytes=100)
+  assert "returncode=3" in str(e.value)
+  assert "secret-ish" not in str(e.value)
+
+
+def test_a_failure_without_max_log_bytes_keeps_the_output():
+  # our own commands (docker pull, inspect): their output says why they failed
+  args = [sys.executable, "-c", "print('manifest unknown'); raise SystemExit(1)"]
+  with pytest.raises(RuntimeError, match="manifest unknown"):
+    exec_with_logging(args)
