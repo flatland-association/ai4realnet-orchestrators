@@ -219,7 +219,7 @@ def test_docker_run_reads_a_log_line_without_end_in_pieces(runner, monkeypatch, 
 
     logged = [r.getMessage() for r in caplog.records if r.getMessage().startswith("[c]")]
     assert max(len(m) for m in logged) <= len("[c] ") + (1 << 16)
-    assert logged[-1] == f"[c] more than {1 << 17} bytes of log, the rest is dropped"
+    assert logged[-1] == f"[c] more than {1 << 17} bytes of output, the rest is not logged"
 
 
 def test_docker_run_drops_the_log_beyond_its_limit(runner, monkeypatch, caplog):
@@ -232,7 +232,7 @@ def test_docker_run_drops_the_log_beyond_its_limit(runner, monkeypatch, caplog):
     logged = [r.getMessage() for r in caplog.records if r.getMessage().startswith("[c]")]
     assert "[c] line-1" in logged
     assert "[c] line-1000" not in logged
-    assert logged[-1] == "[c] more than 100 bytes of log, the rest is dropped"
+    assert logged[-1] == "[c] more than 100 bytes of output, the rest is not logged"
 
 
 class _Download:

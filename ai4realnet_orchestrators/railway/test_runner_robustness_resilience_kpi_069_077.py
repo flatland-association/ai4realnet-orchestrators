@@ -58,6 +58,7 @@ from test_runner import TestRunner
 # KPI-RF-078 target; defined next to the metric it belongs to.
 from evaluation_framework.metrics import REWARD_PER_ACTION_TARGET_RATIO
 
+from ai4realnet_orchestrators import fab_exec_utils
 from ai4realnet_orchestrators.orchestrator import TaskExecutionError
 
 logger = logging.getLogger(__name__)
@@ -143,7 +144,7 @@ MAX_RESULT_BYTES = 1 << 20
 # written to the container's tmpfs /tmp (ROBUSTNESS_EVALUATOR_TMPFS_SIZE).
 ROBUSTNESS_MAX_SUBMISSION_BYTES = int(os.environ.get("ROBUSTNESS_MAX_SUBMISSION_BYTES", str(512 << 20)))
 # The evaluator's stderr written to the orchestrator's log; the rest is read and dropped.
-MAX_LOG_BYTES = 10 << 20
+MAX_LOG_BYTES = fab_exec_utils.MAX_LOG_BYTES
 
 # ============================================================================
 # KPI ID Mapping
@@ -1013,16 +1014,11 @@ class MultiAttackerRobustnessTestRunner(TestRunner):
             out["data"] = proc.stdout.read(MAX_RESULT_BYTES + 1)
 
         def _log_stderr():
-            logged = 0
+            log_line = fab_exec_utils.CappedLineLog(logger, f"[{container_name}]", logging.INFO, MAX_LOG_BYTES)
             # at most 64 KiB per read, so a line without an end can't fill the memory either
             for line in iter(lambda: proc.stderr.readline(1 << 16), b""):
-                if logged <= MAX_LOG_BYTES:
-                    logged += len(line)
-                    if logged > MAX_LOG_BYTES:
-                        logger.warning("[%s] more than %d bytes of log, the rest is dropped", container_name, MAX_LOG_BYTES)
-                    else:
-                        logger.info("[%s] %s", container_name, line.decode("utf-8", "replace").rstrip())
-                # read on even when dropped, so the container never blocks on a full pipe
+                # read on even when no longer logged, so the container never blocks on a full pipe
+                log_line(line.decode("utf-8", "replace"))
 
         def _write_stdin():
             try:

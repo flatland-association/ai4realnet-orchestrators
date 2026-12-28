@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 from typing import List, Optional
 
-from ai4realnet_orchestrators.fab_exec_utils import exec_with_logging
+from ai4realnet_orchestrators.fab_exec_utils import MAX_LOG_BYTES, exec_with_logging
 from ai4realnet_orchestrators.s3_utils import s3_utils, S3_BUCKET, AI4REALNET_S3_UPLOAD_ROOT
 from ai4realnet_orchestrators.test_runner import TestRunner
 
@@ -27,8 +27,8 @@ SUDO = os.environ.get("SUDO", "true").lower() == "true"
 DATA_VOLUME_MOUNTPATH = os.environ.get("DATA_VOLUME_MOUNTPATH", "/app/data")
 SCENARIOS_VOLUME_MOUNTPATH = os.environ.get("SCENARIOS_VOLUME_MOUNTPATH", "/app/scenarios")
 RAILWAY_ORCHESTRATOR_RUN_LOCAL = os.environ.get("RAILWAY_ORCHESTRATOR_RUN_LOCAL", "false").lower() in ("1", "true")
-# How much of one container run's output is logged, as the robustness evaluator's MAX_LOG_BYTES
-SUBMISSION_MAX_LOG_BYTES = 10 << 20
+# How much of one container run's output is logged (the same limit as the robustness evaluator's)
+SUBMISSION_MAX_LOG_BYTES = MAX_LOG_BYTES
 
 # Limits of the submission's container, the same for every submission (see README.md). The container sees only its own
 # run folder of DATA_VOLUME and the scenarios read-only, has no network and runs as the image's own user, never as

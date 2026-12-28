@@ -241,8 +241,8 @@ the submitted image, one container per run. The container:
 - has a read-only filesystem except its run folder and `/tmp` (`RAILWAY_SUBMISSION_TMPFS_SIZE`);
 - has no capabilities, at most 512 processes (threads count too), and the memory, CPU and time limits above;
 - has its output (stdout and stderr, at most 10 MiB per run) logged by the orchestrator at INFO once the run ended,
-  each line as `[from subprocess railway-submission-<uuid>] <line>`, as the robustness evaluator's lines
-  (`[robustness-eval-<id>] <line>`): the operators see it, so a policy must not print secrets.
+  each line as `[from subprocess railway-submission-<uuid>] <line>` (the robustness evaluator's stderr as
+  `[robustness-eval-<id>] <line>`, with the same limit): the operators see it, so a policy must not print secrets.
 
 Each run writes into a folder of its own in the scenario's output folder `<submission>/<test>/<scenario>/`, which is
 uploaded to S3 as a whole: KPI-PF-026 into the folder itself (its only run), KPI-NF-045 into `no_malfunction/` and

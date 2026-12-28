@@ -8,25 +8,44 @@ logger = logging.getLogger(__name__)
 
 # How long to wait for the output of a timed-out command after `on_timeout` and the kill, see exec_with_logging.
 DRAIN_SECONDS = 10
+# How much of one container run's output (a submission's, a robustness evaluator's) is logged; the rest is dropped.
+MAX_LOG_BYTES = 10 << 20
+
+
+class CappedLineLog:
+    """
+    Logs lines of a container's output as `<prefix> <line>` until `max_bytes` (UTF-8) are logged, then one warning
+    and nothing more. With `max_bytes=None`, every line is logged.
+    """
+
+    def __init__(self, log: logging.Logger, prefix: str, level: int, max_bytes: Optional[int] = MAX_LOG_BYTES):
+        self.log = log
+        self.prefix = prefix
+        self.level = level
+        self.max_bytes = max_bytes
+        self.logged = 0
+
+    def __call__(self, line: str) -> None:
+        if self.max_bytes is not None and self.logged > self.max_bytes:
+            return
+        self.logged += len(line.encode("utf-8", "replace"))
+        if self.max_bytes is not None and self.logged > self.max_bytes:
+            self.log.warning("%s more than %d bytes of output, the rest is not logged", self.prefix, self.max_bytes)
+        else:
+            self.log.log(self.level, "%s %s", self.prefix, line.rstrip("\r\n"))
 
 
 # https://stackoverflow.com/questions/21953835/run-subprocess-and-print-output-to-logging
 def log_subprocess_output(pipe, level=logging.DEBUG, label="", collect: bool = False,
                           max_log_bytes: Optional[int] = None) -> Optional[List[str]]:
     """
-    Logs every line of `pipe` as `[from subprocess <label>] <line>`. With `max_log_bytes`, only that many bytes of
-    lines are logged, then one warning; `collect` still returns every line.
+    Logs every line of `pipe` as `[from subprocess <label>] <line>` (`CappedLineLog`). With `max_log_bytes`, only that
+    many bytes of lines are logged, then one warning; `collect` still returns every line, unchanged.
     """
     s = []
-    logged = 0
+    log_line = CappedLineLog(logger, f"[from subprocess {label}]", level, max_log_bytes)
     for line in pipe.readlines():
-        if max_log_bytes is None or logged <= max_log_bytes:
-            logged += len(line.encode("utf-8", "replace"))
-            if max_log_bytes is not None and logged > max_log_bytes:
-                logger.warning("[from subprocess %s] more than %d bytes of output, the rest is not logged", label,
-                               max_log_bytes)
-            else:
-                logger.log(level, "[from subprocess %s] %s", label, line.rstrip("\n"))
+        log_line(line)
         if collect:
             s.append(line)
     if collect:
