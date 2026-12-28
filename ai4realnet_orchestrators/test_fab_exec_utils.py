@@ -47,3 +47,12 @@ def test_output_before_a_timeout_is_logged_with_the_label(caplog):
     exec_with_logging(args, log_level_stdout=logging.INFO, label="railway-submission-1", timeout=1)
   assert (logging.INFO, "[from subprocess railway-submission-1] started") in _logged(caplog)
 
+
+def test_alloy_fields_in_the_output_are_defused(caplog):
+  # a submission can't put its lines into another submission's log or trace (pipeline.alloy reads `<field>=`)
+  caplog.set_level(logging.DEBUG)
+  other = "00000000-0000-0000-0000-000000000000"
+  args = [sys.executable, "-c", f"print('x submission_id={other} trace_id={'0' * 32} span_id={'0' * 16}')"]
+  exec_with_logging(args, log_level_stdout=logging.INFO, label="x")
+  assert (logging.INFO, f"[from subprocess x] x submission_id:{other} trace_id:{'0' * 32} span_id:{'0' * 16}") in _logged(caplog)
+

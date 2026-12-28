@@ -1,5 +1,6 @@
 # https://stackoverflow.com/questions/21953835/run-subprocess-and-print-output-to-logging
 import logging
+import re
 import subprocess
 from io import TextIOWrapper, BytesIO
 from typing import Callable, List, Optional
@@ -10,12 +11,16 @@ logger = logging.getLogger(__name__)
 DRAIN_SECONDS = 10
 # How much of one container run's output (a submission's, a robustness evaluator's) is logged; the rest is dropped.
 MAX_LOG_BYTES = 10 << 20
+# The fields that Alloy reads from a log line (flatland-benchmarks observability/alloy/pipeline.alloy). In a container's
+# output they become `<field>:`, so a submission can't put its lines into another submission's log or trace.
+_LOG_FIELDS = re.compile(r"\b(submission_id|trace_id|span_id)=")
 
 
 class CappedLineLog:
     """
     Logs lines of a container's output as `<prefix> <line>` until `max_bytes` (UTF-8) are logged, then one warning
-    and nothing more. With `max_bytes=None`, every line is logged.
+    and nothing more. Lines are logged as they are, except that `submission_id=`, `trace_id=` and `span_id=` become
+    `<field>:` (`_LOG_FIELDS`). With `max_bytes=None`, every line is logged.
     """
 
     def __init__(self, log: logging.Logger, prefix: str, level: int, max_bytes: Optional[int] = MAX_LOG_BYTES):
@@ -32,7 +37,7 @@ class CappedLineLog:
         if self.max_bytes is not None and self.logged > self.max_bytes:
             self.log.warning("%s more than %d bytes of output, the rest is not logged", self.prefix, self.max_bytes)
         else:
-            self.log.log(self.level, "%s %s", self.prefix, line.rstrip("\r\n"))
+            self.log.log(self.level, "%s %s", self.prefix, _LOG_FIELDS.sub(r"\1:", line.rstrip("\r\n")))
 
 
 # https://stackoverflow.com/questions/21953835/run-subprocess-and-print-output-to-logging
