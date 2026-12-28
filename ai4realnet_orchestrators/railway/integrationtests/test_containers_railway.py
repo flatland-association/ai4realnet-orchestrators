@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import ssl
 import subprocess
 import time
@@ -48,6 +49,16 @@ def run_task(task_queue_name: str, submission_id: str, submission_data_url: str,
     f"\\ End waiting for submission from portal for submission_id={submission_id}. Took {duration} seconds.")
 
 
+def _assert_submission_output_logged(submission_id: uuid.UUID):
+  """The submission container's output is in the orchestrator's log at INFO (the worker runs with `-l info`), each line
+  marked with the container's name and ending with the task's submission_id, as Loki needs it."""
+  logs = subprocess.run(["docker", "compose", "--profile", "full", "logs", "--no-color", "--no-log-prefix",
+                         "ai4realnet-orchestrator-railway"], cwd="../..", capture_output=True, check=True).stdout.decode(errors="ignore")
+  marked = re.compile(r"\[from subprocess railway-submission-[0-9a-f-]{36}\] .* submission_id=" + re.escape(str(submission_id)) + r"$")
+  lines = [line for line in logs.splitlines() if marked.search(line)]
+  logger.info(f"{len(lines)} lines of the submission's output in the orchestrator's log")
+  assert lines, "no line of the submission container's output in the orchestrator's log"
+
 @pytest.mark.usefixtures("test_containers_fixture")
 @pytest.mark.integration
 def test_runner_kpi_pf_026_railway():
@@ -72,6 +83,7 @@ def test_runner_kpi_pf_026_railway():
     assert test_results.scorings[0].score == 0.9642857142857143
 
   submission_id = _generic_run(benchmark_id, submission_data_url, task_queue_name, test_id, _verify_kpi_pf_026)
+  _assert_submission_output_logged(submission_id)
 
   s3 = s3_utils.get_boto_client("minioadmin", "minioadmin", "http://localhost:9000")
   for scenario_id, expected_keys in {

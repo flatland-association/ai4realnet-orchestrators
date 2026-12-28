@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import os
 import shutil
 import subprocess
@@ -184,6 +185,19 @@ def test_sudo_prefixes_the_docker_run(docker_in_docker, run_folder, monkeypatch)
   monkeypatch.setattr(runner, "submission_data_url", SUBMISSION_IMAGE)
   runner._run_submission_container(["--data-dir", f"{base.DATA_VOLUME_MOUNTPATH}/{run_folder}"], run_folder)
   assert calls[0][:3] == ["sudo", "docker", "run"]
+
+
+def test_submission_output_is_logged_at_info_with_the_container_name(docker_in_docker, run_folder, monkeypatch):
+  calls = []
+  when(base).exec_with_logging(...).thenAnswer(_answering_inspect(lambda args, *_, **kwargs: calls.append((args, kwargs))))
+  runner = railway_orchestrator.test_runners[KPI_PF_026_RAILWAY]
+  monkeypatch.setattr(runner, "submission_data_url", SUBMISSION_IMAGE)
+  runner._run_submission_container(["--data-dir", f"{base.DATA_VOLUME_MOUNTPATH}/{run_folder}"], run_folder)
+  (args, kwargs), = calls
+  assert kwargs["log_level_stdout"] == logging.INFO
+  assert kwargs["label"] == _values(args, "--name")[0]
+  assert kwargs["label"].startswith("railway-submission-")
+  assert kwargs["max_log_bytes"] == base.SUBMISSION_MAX_LOG_BYTES
 
 
 def test_container_is_killed_after_the_timeout(docker_in_docker, run_folder, monkeypatch):
