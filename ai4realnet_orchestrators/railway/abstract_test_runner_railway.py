@@ -27,6 +27,8 @@ SUDO = os.environ.get("SUDO", "true").lower() == "true"
 DATA_VOLUME_MOUNTPATH = os.environ.get("DATA_VOLUME_MOUNTPATH", "/app/data")
 SCENARIOS_VOLUME_MOUNTPATH = os.environ.get("SCENARIOS_VOLUME_MOUNTPATH", "/app/scenarios")
 RAILWAY_ORCHESTRATOR_RUN_LOCAL = os.environ.get("RAILWAY_ORCHESTRATOR_RUN_LOCAL", "false").lower() in ("1", "true")
+# How much of one container run's output is logged, as the robustness evaluator's MAX_LOG_BYTES
+SUBMISSION_MAX_LOG_BYTES = 10 << 20
 
 # Limits of the submission's container, the same for every submission (see README.md). The container sees only its own
 # run folder of DATA_VOLUME and the scenarios read-only, has no network and runs as the image's own user, never as
@@ -37,7 +39,7 @@ RAILWAY_ORCHESTRATOR_RUN_LOCAL = os.environ.get("RAILWAY_ORCHESTRATOR_RUN_LOCAL"
 # - It sees all scenarios, read-only.
 # - The image chooses the container's user (never root): with rootful Docker, the files it writes into its run folder
 #   belong to that uid on the host until the closing chmod.
-# - exec_with_logging keeps the container's whole output in memory.
+# - exec_with_logging keeps the container's whole output in memory, and logs it only after the container ended.
 # - RAILWAY_ORCHESTRATOR_RUN_LOCAL runs the policy in this process, unconfined (local testing only).
 def parse_submission_timeout(value: Optional[str]) -> int:
   """
@@ -236,8 +238,11 @@ class AbtractTestRunnerRailway(TestRunner):
       "flatland-trajectory-generate-from-policy",
     ] + generate_policy_args
     try:
-      exec_with_logging(args if not SUDO else ["sudo"] + args, log_level_stdout=logging.DEBUG, timeout=RAILWAY_SUBMISSION_TIMEOUT,
-                        on_timeout=lambda: self._kill_container(container_name))
+      # the submission's output (stdout and stderr) at INFO, so it reaches the worker's log (and Loki, with the task's
+      # submission_id=<id>), each line marked with the container's name, as the robustness evaluator's
+      exec_with_logging(args if not SUDO else ["sudo"] + args, log_level_stdout=logging.INFO, timeout=RAILWAY_SUBMISSION_TIMEOUT,
+                        on_timeout=lambda: self._kill_container(container_name), label=container_name,
+                        max_log_bytes=SUBMISSION_MAX_LOG_BYTES)
     except subprocess.TimeoutExpired:
       raise RuntimeError(
         f"The submission's container ran longer than RAILWAY_SUBMISSION_TIMEOUT ({RAILWAY_SUBMISSION_TIMEOUT} s) and was killed.") from None
